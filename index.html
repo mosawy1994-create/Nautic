@@ -1895,5 +1895,89 @@
       });
     })();
   </script>
+  <!-- Firebase Cloud Sync Bridge for Nautic AssetCore -->
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyClyK_n64BVozG3vTwYXhN5cb2LhahyNVE",
+    authDomain: "nautic-2f136.firebaseapp.com",
+    databaseURL: "https://nautic-2f136-default-rtdb.firebaseio.com",
+    projectId: "nautic-2f136",
+    storageBucket: "nautic-2f136.firebasestorage.app",
+    messagingSenderId: "1072532226862",
+    appId: "1:1072532226862:web:1003a487ee2fa9131bb0bf"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+  const cloudRef = ref(db, 'nautic_assetcore_sync');
+
+  let isApplyingRemote = false;
+  let lastSyncedHash = "";
+
+  function getLocalSnapshot() {
+    const data = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      data[k] = localStorage.getItem(k);
+    }
+    return data;
+  }
+
+  function pushToCloud() {
+    if (isApplyingRemote) return;
+    const snap = getLocalSnapshot();
+    const hash = JSON.stringify(snap);
+    if (hash === lastSyncedHash || Object.keys(snap).length === 0) return;
+    lastSyncedHash = hash;
+    set(cloudRef, {
+      payload: hash,
+      updatedAt: Date.now()
+    }).catch(err => console.error("Firebase Sync Push Error:", err));
+  }
+
+  const origSetItem = localStorage.setItem.bind(localStorage);
+  const origRemoveItem = localStorage.removeItem.bind(localStorage);
+  const origClear = localStorage.clear.bind(localStorage);
+
+  localStorage.setItem = function(k, v) {
+    origSetItem(k, v);
+    pushToCloud();
+  };
+  localStorage.removeItem = function(k) {
+    origRemoveItem(k);
+    pushToCloud();
+  };
+  localStorage.clear = function() {
+    origClear();
+    pushToCloud();
+  };
+
+  onValue(cloudRef, (snapshot) => {
+    const val = snapshot.val();
+    if (!val || !val.payload) {
+      pushToCloud();
+      return;
+    }
+    if (val.payload === lastSyncedHash) return;
+
+    try {
+      const remoteData = JSON.parse(val.payload);
+      const currentLocal = JSON.stringify(getLocalSnapshot());
+      if (val.payload !== currentLocal) {
+        isApplyingRemote = true;
+        lastSyncedHash = val.payload;
+        origClear();
+        Object.keys(remoteData).forEach(k => origSetItem(k, remoteData[k]));
+        isApplyingRemote = false;
+        location.reload();
+      }
+    } catch (e) {
+      console.error("Firebase Sync Parse Error:", e);
+    }
+  });
+</script>
 </body>
 </html>
